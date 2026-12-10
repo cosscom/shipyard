@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cosscom/shipyard/internal/integrations/adapters"
@@ -276,7 +277,10 @@ func installMCP(f files, rel, bin string, claude bool) (bool, error) {
 	})
 }
 
-// InstallCodexMCP adds [mcp_servers.berth] to Codex's config.toml.
+// InstallCodexMCP adds [mcp_servers.berth] to Codex's config.toml, or
+// points the one there at bin when it runs another berthd (one installed
+// elsewhere before, say), as InstallMCP does for JSON settings. A command
+// that isn't a berthd is the user's, and is left alone.
 func InstallCodexMCP(configPath, bin string) (bool, error) {
 	f, rel := fileAt(configPath)
 	return installCodexMCP(f, rel, bin)
@@ -288,7 +292,14 @@ func installCodexMCP(f files, rel, bin string) (bool, error) {
 		return false, err
 	}
 	if strings.Contains(string(before), "[mcp_servers.berth]") {
-		return false, nil
+		after, ok := codexMCPCommand(string(before), bin)
+		if !ok {
+			return false, nil
+		}
+		if err := f.backup(rel, before); err != nil {
+			return false, err
+		}
+		return true, f.write(rel, []byte(after), 0o600)
 	}
 	after := string(before)
 	if after != "" && !strings.HasSuffix(after, "\n") {
@@ -301,4 +312,37 @@ func installCodexMCP(f files, rel, bin string) (bool, error) {
 		}
 	}
 	return true, f.write(rel, []byte(after), 0o600)
+}
+
+// codexMCPCommand is config with [mcp_servers.berth]'s command set to bin,
+// and whether that changed it: only when the command there is another
+// berthd.
+func codexMCPCommand(config, bin string) (string, bool) {
+	lines := strings.SplitAfter(config, "\n")
+	in := false
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			in = t == "[mcp_servers.berth]"
+			continue
+		}
+		if !in {
+			continue
+		}
+		key, val, ok := strings.Cut(t, "=")
+		if !ok || strings.TrimSpace(key) != "command" {
+			continue
+		}
+		cur, err := strconv.Unquote(strings.TrimSpace(val))
+		if err != nil || cur == bin || !mcpBin(cur) {
+			return config, false
+		}
+		end := ""
+		if strings.HasSuffix(line, "\n") {
+			end = "\n"
+		}
+		lines[i] = fmt.Sprintf("command = %q", bin) + end
+		return strings.Join(lines, ""), true
+	}
+	return config, false
 }

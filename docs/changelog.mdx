@@ -10,6 +10,11 @@ upgrades with `berth upgrade BOX`, or by running the
 again.
 
 ## Unreleased
+- **Codex finds Shipyard's tools after berthd moves.** Installing
+  integrations again now points Codex's `berth` MCP server at the berthd
+  installed now, as it already did for Claude Code and Gemini, instead of
+  keeping one installed elsewhere before. A command of your own there is
+  left alone.
 - **Boxes are ready for the Shipyard phone app.** With phone access on, a
   box now also lets a paired phone read an agent's recent conversation
   (never tool output or files), follow which agents and runs change as it
